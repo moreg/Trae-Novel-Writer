@@ -91,6 +91,8 @@ chapter_number: 2
     fs.writeFileSync(path.join(tmpWorkspace, '设定集/角色卡/陆晨.md'), `---
 name: 陆晨
 role: 主角
+abilities:
+  - 纳米机器
 ---
 # 陆晨
 主角人设。
@@ -118,7 +120,7 @@ role: 主角
         fs.writeFileSync(path.join(tmpWorkspace, '.novel/active_context.json'), JSON.stringify({
             fsPath: path.join(tmpWorkspace, '章节目录/第一卷_风起/01_觉醒.md'),
             fileName: '01_觉醒.md',
-            text: '醒来。\n四周漆黑。',
+            text: '---\ncharacters:\n  - 陆晨\n---\n# 01_觉醒\n醒来。\n四周漆黑。',
             selection: {
                 startLine: 1,
                 startChar: 0,
@@ -136,7 +138,7 @@ role: 主角
         const progressProvider = new ProgressTreeProvider(tmpWorkspace);
         progressProvider.getChildren().then((items: any[]) => {
             try {
-                assert.strictEqual(items.length, 4);
+                assert.strictEqual(items.length, 5);
                 
                 assert.strictEqual(items[0].label, "今日字数");
                 assert.strictEqual(items[0].description, "6 / 10 字");
@@ -149,6 +151,23 @@ role: 主角
                 
                 assert.strictEqual(items[3].label, "全书进度");
                 assert.strictEqual(items[3].description, "[█░░░░░░░░░] 13%");
+
+                assert.strictEqual(items[4].label, "当前章节: 01_觉醒.md");
+                assert.strictEqual(items[4].description, "8 字");
+
+                assert.ok(items[4].children);
+                assert.strictEqual(items[4].children.length, 1);
+                
+                const groupNode = items[4].children[0];
+                assert.strictEqual(groupNode.label, "本章登场人物");
+                assert.strictEqual(groupNode.description, "共 1 人");
+
+                assert.ok(groupNode.children);
+                assert.strictEqual(groupNode.children.length, 1);
+
+                const charNode = groupNode.children[0];
+                assert.strictEqual(charNode.label, "👤 陆晨");
+                assert.strictEqual(charNode.description, "主角 | 技能: 纳米机器");
                 
                 console.log("✓ Test 3.5: ProgressTreeProvider calculation - PASSED");
                 

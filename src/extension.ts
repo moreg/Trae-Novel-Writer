@@ -76,12 +76,14 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.onDidChangeActiveTextEditor(editor => {
         updateStatusBar(editor);
         updateActiveContext(editor, workspaceRoot);
+        progressTreeProvider.refresh();
     });
 
     vscode.workspace.onDidChangeTextDocument(event => {
         if (vscode.window.activeTextEditor && event.document === vscode.window.activeTextEditor.document) {
             updateStatusBar(vscode.window.activeTextEditor);
             updateActiveContext(vscode.window.activeTextEditor, workspaceRoot);
+            progressTreeProvider.refresh();
         }
     });
 
@@ -89,6 +91,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.onDidChangeTextEditorSelection(event => {
         if (vscode.window.activeTextEditor && event.textEditor === vscode.window.activeTextEditor) {
             updateActiveContext(vscode.window.activeTextEditor, workspaceRoot);
+            progressTreeProvider.refresh();
         }
     });
 

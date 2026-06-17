@@ -7,9 +7,11 @@ export class ProgressTreeItem extends vscode.TreeItem {
     constructor(
         label: string,
         description: string,
-        iconId: string
+        iconId: string,
+        collapsibleState: vscode.TreeItemCollapsibleState = vscode.TreeItemCollapsibleState.None,
+        public readonly children?: ProgressTreeItem[]
     ) {
-        super(label, vscode.TreeItemCollapsibleState.None);
+        super(label, collapsibleState);
         this.description = description;
         this.iconPath = new vscode.ThemeIcon(iconId);
     }
@@ -32,6 +34,10 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
     async getChildren(element?: ProgressTreeItem): Promise<ProgressTreeItem[]> {
         if (!this.workspaceRoot) {
             return [];
+        }
+
+        if (element) {
+            return element.children || [];
         }
 
         // 1. Read targets from .novel/config.json
@@ -75,12 +81,85 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
         const todayProgressBar = this.makeProgressBar(todayPercentage);
         const totalProgressBar = this.makeProgressBar(totalPercentage);
 
-        return [
-            new ProgressTreeItem("今日字数", `${todayWords} / ${dailyTarget} 字`, "calendar"),
-            new ProgressTreeItem("今日进度", `${todayProgressBar} ${todayPercentage}%`, "graph-line"),
-            new ProgressTreeItem("全书总字数", `${totalWords} / ${totalTarget} 字`, "book"),
-            new ProgressTreeItem("全书进度", `${totalProgressBar} ${totalPercentage}%`, "activity")
+        // 5. Active Chapter Details & Characters
+        let activeChapterItem: ProgressTreeItem | undefined;
+        const contextPath = path.join(this.workspaceRoot, '.novel', 'active_context.json');
+        if (fs.existsSync(contextPath)) {
+            try {
+                const contextJson = JSON.parse(fs.readFileSync(contextPath, 'utf-8'));
+                const activeText = contextJson.text || '';
+                const activeCount = countWords(activeText);
+                
+                const frontmatter = parseFrontmatter(activeText);
+                const charactersList: string[] = frontmatter && frontmatter.characters ? frontmatter.characters : [];
+
+                const charItems: ProgressTreeItem[] = [];
+                if (charactersList.length > 0) {
+                    for (const charName of charactersList) {
+                        const charCardPath = path.join(this.workspaceRoot, '设定集/角色卡', `${charName}.md`);
+                        let role = '角色';
+                        let abilities = '无';
+                        if (fs.existsSync(charCardPath)) {
+                            try {
+                                const charContent = fs.readFileSync(charCardPath, 'utf-8');
+                                const charFM = parseFrontmatter(charContent);
+                                if (charFM) {
+                                    if (charFM.role) role = charFM.role;
+                                    if (charFM.abilities) {
+                                        abilities = Array.isArray(charFM.abilities) ? charFM.abilities.join(', ') : charFM.abilities;
+                                    }
+                                }
+                            } catch (e) {}
+                        }
+                        charItems.push(new ProgressTreeItem(
+                            `👤 ${charName}`,
+                            `${role} | 技能: ${abilities}`,
+                            "person",
+                            vscode.TreeItemCollapsibleState.None
+                        ));
+                    }
+                } else {
+                    charItems.push(new ProgressTreeItem(
+                        "无登场人物",
+                        "在章节 frontmatter 中配置 characters 字段",
+                        "info",
+                        vscode.TreeItemCollapsibleState.None
+                    ));
+                }
+
+                const charactersGroupNode = new ProgressTreeItem(
+                    "本章登场人物",
+                    `共 ${charactersList.length} 人`,
+                    "organization",
+                    vscode.TreeItemCollapsibleState.Expanded,
+                    charItems
+                );
+
+                activeChapterItem = new ProgressTreeItem(
+                    `当前章节: ${contextJson.fileName}`,
+                    `${activeCount} 字`,
+                    "edit",
+                    vscode.TreeItemCollapsibleState.Expanded,
+                    [charactersGroupNode]
+                );
+
+            } catch (e) {
+                // ignore
+            }
+        }
+
+        const topItems = [
+            new ProgressTreeItem("今日字数", `${todayWords} / ${dailyTarget} 字`, "calendar", vscode.TreeItemCollapsibleState.None),
+            new ProgressTreeItem("今日进度", `${todayProgressBar} ${todayPercentage}%`, "graph-line", vscode.TreeItemCollapsibleState.None),
+            new ProgressTreeItem("全书总字数", `${totalWords} / ${totalTarget} 字`, "book", vscode.TreeItemCollapsibleState.None),
+            new ProgressTreeItem("全书进度", `${totalProgressBar} ${totalPercentage}%`, "activity", vscode.TreeItemCollapsibleState.None)
         ];
+
+        if (activeChapterItem) {
+            topItems.push(activeChapterItem);
+        }
+
+        return topItems;
     }
 
     private sumWordsInDir(dir: string): number {
@@ -110,4 +189,42 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
         const unfilledLength = barLength - filledLength;
         return '[' + '█'.repeat(filledLength) + '░'.repeat(unfilledLength) + ']';
     }
+}
+
+function parseFrontmatter(text: string): any {
+    if (!text.startsWith('---')) return null;
+    const nextDash = text.indexOf('---', 3);
+    if (nextDash === -1) return null;
+    const yamlText = text.substring(3, nextDash);
+    const result: any = {};
+    const lines = yamlText.split(/\r?\n/);
+    let currentKey = '';
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        
+        if (trimmed.startsWith('-') && currentKey) {
+            const val = trimmed.substring(1).trim();
+            if (!result[currentKey]) result[currentKey] = [];
+            if (Array.isArray(result[currentKey])) {
+                result[currentKey].push(val);
+            }
+            continue;
+        }
+        
+        const colonIndex = trimmed.indexOf(':');
+        if (colonIndex !== -1) {
+            const key = trimmed.substring(0, colonIndex).trim();
+            const value = trimmed.substring(colonIndex + 1).trim();
+            currentKey = key;
+            if (value.startsWith('[') && value.endsWith(']')) {
+                result[key] = value.substring(1, value.length - 1).split(',').map(s => s.trim().replace(/^['"]|['"]$/g, ''));
+            } else if (value) {
+                result[key] = value.replace(/^['"]|['"]$/g, '');
+            } else {
+                result[key] = null;
+            }
+        }
+    }
+    return result;
 }
