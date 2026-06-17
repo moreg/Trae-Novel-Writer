@@ -231,6 +231,40 @@ foreshadowing:
 
                         console.log("✓ Test 3.6: Foreshadowing Tracker in ProgressTreeProvider - PASSED");
                         
+                        // Test 3.7: parseForeshadowing Resilience and Scope-Blindness
+                        const { parseForeshadowing } = require('../progressProvider');
+                        
+                        // 1. Leading whitespace/BOM test
+                        const bomText = `\uFEFF \r\n\n---
+foreshadowing:
+  - name: "BOM Test"
+    status: "未回收"
+    planned_chapter: "01.md"
+    description: "desc"
+---`;
+                        const bomItems = parseForeshadowing(bomText);
+                        assert.strictEqual(bomItems.length, 1);
+                        assert.strictEqual(bomItems[0].name, "BOM Test");
+
+                        // 2. Scope blindness test (ignore keys outside foreshadowing)
+                        const scopeText = `---
+author: "writer"
+settings:
+  - name: "ignored setting"
+foreshadowing:
+  - name: "Target Hook"
+    status: "未回收"
+    planned_chapter: "02.md"
+    description: "desc"
+characters:
+  - name: "ignored char"
+---`;
+                        const scopeItems = parseForeshadowing(scopeText);
+                        assert.strictEqual(scopeItems.length, 1);
+                        assert.strictEqual(scopeItems[0].name, "Target Hook");
+                        
+                        console.log("✓ Test 3.7: parseForeshadowing Resilience and Scope-Blindness - PASSED");
+                        
                         // Now start MCP Server Tests
                         runMcpServerTests();
                     } catch (err) {

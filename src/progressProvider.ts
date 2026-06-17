@@ -50,7 +50,7 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                 if (config.dailyTargetWords) dailyTarget = config.dailyTargetWords;
                 if (config.totalTargetWords) totalTarget = config.totalTargetWords;
             } catch (e) {
-                // ignore
+                console.error(`Failed to parse config at ${configPath}:`, e);
             }
         }
 
@@ -63,7 +63,7 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                 const history = JSON.parse(fs.readFileSync(historyPath, 'utf-8'));
                 if (history[todayStr]) todayWords = history[todayStr];
             } catch (e) {
-                // ignore
+                console.error(`Failed to parse history at ${historyPath}:`, e);
             }
         }
 
@@ -111,7 +111,9 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                                         abilities = Array.isArray(charFM.abilities) ? charFM.abilities.join(', ') : charFM.abilities;
                                     }
                                 }
-                            } catch (e) {}
+                            } catch (e) {
+                                console.error(`Failed to parse character card at ${charCardPath}:`, e);
+                            }
                         }
                         charItems.push(new ProgressTreeItem(
                             `👤 ${charName}`,
@@ -179,7 +181,9 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                                             nextOutline = Array.isArray(outlineText) ? outlineText.join(', ') : outlineText;
                                         }
                                     }
-                                } catch (e) {}
+                                } catch (e) {
+                                    console.error(`Failed to parse next chapter frontmatter at ${nextFilePath}:`, e);
+                                }
                             }
                             
                             const outlineNode = new ProgressTreeItem(
@@ -201,7 +205,7 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                 }
 
             } catch (e) {
-                // ignore
+                console.error(`Failed to parse active context at ${contextPath}:`, e);
             }
         }
 
@@ -220,7 +224,7 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
         }
 
         // 6. Foreshadowing tracker
-        const foreshadowingPath = path.join(this.workspaceRoot, '设定集/伏笔记录.md');
+        const foreshadowingPath = path.join(this.workspaceRoot, '设定集', '伏笔记录.md');
         if (fs.existsSync(foreshadowingPath)) {
             try {
                 const fsContent = fs.readFileSync(foreshadowingPath, 'utf-8');
@@ -259,7 +263,7 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                 const resolvedGroup = new ProgressTreeItem(
                     "已回收伏笔",
                     `共 ${resolvedItems.length} 项`,
-                    "pass",
+                    "verified",
                     vscode.TreeItemCollapsibleState.Collapsed,
                     resolvedItems
                 );
@@ -274,7 +278,7 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                 
                 topItems.push(foreshadowingRoot);
             } catch (e) {
-                // ignore
+                console.error(`Failed to parse foreshadowing file at ${foreshadowingPath}:`, e);
             }
         }
 
@@ -295,7 +299,7 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                     const content = fs.readFileSync(fullPath, 'utf-8');
                     count += countWords(content);
                 } catch (e) {
-                    // ignore
+                    console.error(`Failed to read file ${fullPath} for word count:`, e);
                 }
             }
         }
@@ -356,18 +360,31 @@ export interface ForeshadowingItem {
 }
 
 export function parseForeshadowing(text: string): ForeshadowingItem[] {
-    if (!text.startsWith('---')) return [];
-    const nextDash = text.indexOf('---', 3);
+    const trimmedText = text.trimStart();
+    if (!trimmedText.startsWith('---')) return [];
+    const nextDash = trimmedText.indexOf('---', 3);
     if (nextDash === -1) return [];
-    const yamlText = text.substring(3, nextDash);
+    const yamlText = trimmedText.substring(3, nextDash);
     const lines = yamlText.split(/\r?\n/);
     
     const items: ForeshadowingItem[] = [];
     let currentItem: Partial<ForeshadowingItem> | null = null;
+    let inForeshadowing = false;
     
     for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) continue;
+        
+        // Check if it is a top-level key (does not start with space/tab and has colon)
+        const hasColon = trimmed.indexOf(':') !== -1;
+        const isIndent = line.startsWith(' ') || line.startsWith('\t');
+        if (hasColon && !isIndent && !trimmed.startsWith('-')) {
+            const key = trimmed.substring(0, trimmed.indexOf(':')).trim();
+            inForeshadowing = (key === 'foreshadowing');
+            continue;
+        }
+        
+        if (!inForeshadowing) continue;
         
         if (trimmed.startsWith('-')) {
             if (currentItem && currentItem.name) {
