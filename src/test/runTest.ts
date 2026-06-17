@@ -83,6 +83,7 @@ chapter_number: 1
 
     fs.writeFileSync(path.join(tmpWorkspace, '章节目录/第一卷_风起/02_危机.md'), `---
 chapter_number: 2
+outline: 遭遇变异怪物
 ---
 # 02_危机
 有怪物。
@@ -138,7 +139,7 @@ abilities:
         const progressProvider = new ProgressTreeProvider(tmpWorkspace);
         progressProvider.getChildren().then((items: any[]) => {
             try {
-                assert.strictEqual(items.length, 5);
+                assert.strictEqual(items.length, 6);
                 
                 assert.strictEqual(items[0].label, "今日字数");
                 assert.strictEqual(items[0].description, "6 / 10 字");
@@ -168,6 +169,16 @@ abilities:
                 const charNode = groupNode.children[0];
                 assert.strictEqual(charNode.label, "👤 陆晨");
                 assert.strictEqual(charNode.description, "主角 | 技能: 纳米机器");
+
+                // Next chapter assertion
+                assert.strictEqual(items[5].label, "⏭️ 下一章: 02_危机.md");
+                assert.strictEqual(items[5].description, "下一章预告");
+                assert.ok(items[5].children);
+                assert.strictEqual(items[5].children.length, 1);
+                
+                const nextOutlineNode = items[5].children[0];
+                assert.strictEqual(nextOutlineNode.label, "细纲");
+                assert.strictEqual(nextOutlineNode.description, "遭遇变异怪物");
                 
                 console.log("✓ Test 3.5: ProgressTreeProvider calculation - PASSED");
                 

@@ -81,12 +81,14 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
         const todayProgressBar = this.makeProgressBar(todayPercentage);
         const totalProgressBar = this.makeProgressBar(totalPercentage);
 
-        // 5. Active Chapter Details & Characters
+        // 5. Active Chapter Details, Characters & Next Chapter outline
         let activeChapterItem: ProgressTreeItem | undefined;
+        let nextChapterItem: ProgressTreeItem | undefined;
         const contextPath = path.join(this.workspaceRoot, '.novel', 'active_context.json');
         if (fs.existsSync(contextPath)) {
             try {
                 const contextJson = JSON.parse(fs.readFileSync(contextPath, 'utf-8'));
+                const activeFsPath = contextJson.fsPath;
                 const activeText = contextJson.text || '';
                 const activeCount = countWords(activeText);
                 
@@ -143,6 +145,61 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
                     [charactersGroupNode]
                 );
 
+                // --- NEXT CHAPTER PREVIEW LOGIC ---
+                if (activeFsPath) {
+                    const parentDir = path.dirname(activeFsPath);
+                    if (fs.existsSync(parentDir)) {
+                        const siblingFiles = fs.readdirSync(parentDir)
+                            .filter(f => f.endsWith('.md') && !f.startsWith('.'))
+                            .sort((a, b) => a.localeCompare(b));
+                        
+                        const activeBaseName = path.basename(activeFsPath);
+                        const activeIndex = siblingFiles.indexOf(activeBaseName);
+                        
+                        if (activeIndex !== -1 && activeIndex + 1 < siblingFiles.length) {
+                            const nextFileName = siblingFiles[activeIndex + 1];
+                            const nextFilePath = path.join(parentDir, nextFileName);
+                            
+                            let nextTitle = nextFileName;
+                            let nextOutline = '未设置大纲';
+                            
+                            if (fs.existsSync(nextFilePath)) {
+                                try {
+                                    const nextContent = fs.readFileSync(nextFilePath, 'utf-8');
+                                    const nextFM = parseFrontmatter(nextContent);
+                                    if (nextFM) {
+                                        if (nextFM.chapter_title) {
+                                            nextTitle = nextFM.chapter_title;
+                                        } else if (nextFM.title) {
+                                            nextTitle = nextFM.title;
+                                        }
+                                        
+                                        const outlineText = nextFM.outline || nextFM.summary || nextFM.chapter_outline || nextFM.description;
+                                        if (outlineText) {
+                                            nextOutline = Array.isArray(outlineText) ? outlineText.join(', ') : outlineText;
+                                        }
+                                    }
+                                } catch (e) {}
+                            }
+                            
+                            const outlineNode = new ProgressTreeItem(
+                                "细纲",
+                                nextOutline,
+                                "list-ordered",
+                                vscode.TreeItemCollapsibleState.None
+                            );
+                            
+                            nextChapterItem = new ProgressTreeItem(
+                                `⏭️ 下一章: ${nextFileName}`,
+                                nextTitle === nextFileName ? '下一章预告' : nextTitle,
+                                "arrow-right",
+                                vscode.TreeItemCollapsibleState.Expanded,
+                                [outlineNode]
+                            );
+                        }
+                    }
+                }
+
             } catch (e) {
                 // ignore
             }
@@ -157,6 +214,9 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
 
         if (activeChapterItem) {
             topItems.push(activeChapterItem);
+        }
+        if (nextChapterItem) {
+            topItems.push(nextChapterItem);
         }
 
         return topItems;
