@@ -124,6 +124,7 @@ export function activate(context: vscode.ExtensionContext) {
         watcher.onDidChange(() => { 
             novelTreeProvider.refresh(); 
             settingsTreeProvider.refresh(); 
+            progressTreeProvider.refresh();
         });
         watcher.onDidDelete(() => { 
             novelTreeProvider.refresh(); 
