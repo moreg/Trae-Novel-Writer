@@ -15,6 +15,44 @@ export function activate(context: vscode.ExtensionContext) {
     const workspaceFolders = vscode.workspace.workspaceFolders;
     const workspaceRoot = workspaceFolders ? workspaceFolders[0].uri.fsPath : '';
 
+    // Auto-register MCP Server in .trae/mcp.json
+    if (workspaceRoot) {
+        const traeMcpDir = path.join(workspaceRoot, '.trae');
+        const traeMcpPath = path.join(traeMcpDir, 'mcp.json');
+        try {
+            if (!fs.existsSync(traeMcpDir)) {
+                fs.mkdirSync(traeMcpDir, { recursive: true });
+            }
+            
+            let mcpConfig: any = { mcpServers: {} };
+            if (fs.existsSync(traeMcpPath)) {
+                try {
+                    mcpConfig = JSON.parse(fs.readFileSync(traeMcpPath, 'utf-8'));
+                } catch (e) {
+                    mcpConfig = { mcpServers: {} };
+                }
+            }
+
+            if (!mcpConfig.mcpServers) {
+                mcpConfig.mcpServers = {};
+            }
+
+            mcpConfig.mcpServers["trae-novel-writer-mcp"] = {
+                command: "node",
+                args: [
+                    path.join(context.extensionPath, "out", "mcpServer.js"),
+                    workspaceRoot
+                ],
+                enabled: true
+            };
+
+            fs.writeFileSync(traeMcpPath, JSON.stringify(mcpConfig, null, 4), 'utf-8');
+            console.log('MCP config registered successfully to workspace!');
+        } catch (err) {
+            console.error('Failed to register MCP server: ', err);
+        }
+    }
+
     const novelTreeProvider = new NovelTreeProvider(workspaceRoot);
     const settingsTreeProvider = new SettingsTreeProvider(workspaceRoot);
 
