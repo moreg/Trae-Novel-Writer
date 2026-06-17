@@ -38,6 +38,10 @@
       {
         "command": "trae-novel-writer.initialize",
         "title": "初始化小说项目"
+      },
+      {
+        "command": "trae-novel-writer.compile",
+        "title": "装订导出小说"
       }
     ]
   },

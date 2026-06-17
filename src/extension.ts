@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { initializeNovelWorkspace } from './initializer';
 import { NovelTreeProvider, SettingsTreeProvider } from './treeProviders';
 import { countWords, updateWordCountHistory } from './wordCount';
+import { compileNovel } from './compiler';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -77,7 +78,22 @@ export function activate(context: vscode.ExtensionContext) {
         }
     });
 
+    let compileDis = vscode.commands.registerCommand('trae-novel-writer.compile', async () => {
+        if (!workspaceRoot) {
+            vscode.window.showErrorMessage('请先打开写作工作区项目！');
+            return;
+        }
+
+        try {
+            const outPath = await compileNovel(workspaceRoot);
+            vscode.window.showInformationMessage(`全书装订成功！已保存至：${path.basename(outPath)}`);
+        } catch (error: any) {
+            vscode.window.showErrorMessage('导出失败: ' + error.message);
+        }
+    });
+
     context.subscriptions.push(disposable);
+    context.subscriptions.push(compileDis);
 }
 
 function updateStatusBar(editor: vscode.TextEditor | undefined): void {
