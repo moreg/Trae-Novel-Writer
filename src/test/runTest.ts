@@ -114,6 +114,19 @@ role: 主角
             totalTargetWords: 100
         }), 'utf-8');
 
+        // Setup mock active_context.json for MCP testing
+        fs.writeFileSync(path.join(tmpWorkspace, '.novel/active_context.json'), JSON.stringify({
+            fsPath: path.join(tmpWorkspace, '章节目录/第一卷_风起/01_觉醒.md'),
+            fileName: '01_觉醒.md',
+            text: '醒来。\n四周漆黑。',
+            selection: {
+                startLine: 1,
+                startChar: 0,
+                endLine: 2,
+                endChar: 4
+            }
+        }), 'utf-8');
+
         const todayStr = new Date().toISOString().split('T')[0];
         const history: any = {};
         history[todayStr] = 6;
@@ -247,9 +260,10 @@ function runMcpServerTests() {
                 assert.strictEqual(resp.id, 2);
                 assert.ok(resp.result);
                 assert.ok(Array.isArray(resp.result.tools));
-                assert.strictEqual(resp.result.tools.length, 2);
+                assert.strictEqual(resp.result.tools.length, 3);
                 assert.strictEqual(resp.result.tools[0].name, "get_novel_outline");
                 assert.strictEqual(resp.result.tools[1].name, "read_character_card");
+                assert.strictEqual(resp.result.tools[2].name, "get_current_context");
                 console.log("✓ Test 5: MCP Tools list retrieval - PASSED");
             } catch (e) {
                 console.error("✗ Test 5: MCP Tools list retrieval - FAILED", e);
@@ -308,6 +322,33 @@ function runMcpServerTests() {
                 console.log("✓ Test 7: MCP Tool Call (read_character_card) - PASSED");
             } catch (e) {
                 console.error("✗ Test 7: MCP Tool Call (read_character_card) - FAILED", e);
+                child.kill();
+                cleanupAndExit(1);
+            }
+            
+            currentStep = 4;
+            // Send tools/call for get_current_context
+            sendRequest({
+                jsonrpc: "2.0",
+                id: 5,
+                method: "tools/call",
+                params: {
+                    name: "get_current_context",
+                    arguments: {}
+                }
+            });
+        } else if (currentStep === 4) {
+            // Validate tools/call get_current_context response
+            try {
+                assert.strictEqual(resp.id, 5);
+                assert.ok(resp.result);
+                assert.ok(resp.result.content);
+                assert.strictEqual(resp.result.content[0].type, "text");
+                assert.ok(resp.result.content[0].text.includes("01_觉醒.md"));
+                assert.ok(resp.result.content[0].text.includes("四周漆黑"));
+                console.log("✓ Test 8: MCP Tool Call (get_current_context) - PASSED");
+            } catch (e) {
+                console.error("✗ Test 8: MCP Tool Call (get_current_context) - FAILED", e);
                 child.kill();
                 cleanupAndExit(1);
             }

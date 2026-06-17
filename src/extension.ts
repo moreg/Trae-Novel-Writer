@@ -72,14 +72,23 @@ export function activate(context: vscode.ExtensionContext) {
     statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
     context.subscriptions.push(statusBarItem);
 
-    // Update status bar for active text editor
+    // Update status bar and active context for active text editor
     vscode.window.onDidChangeActiveTextEditor(editor => {
         updateStatusBar(editor);
+        updateActiveContext(editor, workspaceRoot);
     });
 
     vscode.workspace.onDidChangeTextDocument(event => {
         if (vscode.window.activeTextEditor && event.document === vscode.window.activeTextEditor.document) {
             updateStatusBar(vscode.window.activeTextEditor);
+            updateActiveContext(vscode.window.activeTextEditor, workspaceRoot);
+        }
+    });
+
+    // Handle cursor/selection changes to update context details
+    vscode.window.onDidChangeTextEditorSelection(event => {
+        if (vscode.window.activeTextEditor && event.textEditor === vscode.window.activeTextEditor) {
+            updateActiveContext(vscode.window.activeTextEditor, workspaceRoot);
         }
     });
 
@@ -173,6 +182,32 @@ function updateStatusBar(editor: vscode.TextEditor | undefined): void {
         statusBarItem.show();
     } else {
         statusBarItem.hide();
+    }
+}
+
+function updateActiveContext(editor: vscode.TextEditor | undefined, workspaceRoot: string): void {
+    if (workspaceRoot && editor && editor.document.fileName.endsWith('.md')) {
+        const novelDir = path.join(workspaceRoot, '.novel');
+        if (!fs.existsSync(novelDir)) {
+            fs.mkdirSync(novelDir, { recursive: true });
+        }
+        const contextPath = path.join(novelDir, 'active_context.json');
+        try {
+            const contextData = {
+                fsPath: editor.document.fileName,
+                fileName: path.basename(editor.document.fileName),
+                text: editor.document.getText(),
+                selection: {
+                    startLine: editor.selection.start.line + 1,
+                    startChar: editor.selection.start.character,
+                    endLine: editor.selection.end.line + 1,
+                    endChar: editor.selection.end.character
+                }
+            };
+            fs.writeFileSync(contextPath, JSON.stringify(contextData, null, 4), 'utf-8');
+        } catch (e) {
+            // ignore
+        }
     }
 }
 

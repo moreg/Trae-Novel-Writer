@@ -70,6 +70,11 @@ function handleMessage(req: any) {
                         },
                         required: ["characterName"]
                     }
+                },
+                {
+                    name: "get_current_context",
+                    description: "获取编辑器中当前正在编辑的章节正文、光标位置及前后文",
+                    inputSchema: { type: "object", properties: {} }
                 }
             ]
         });
@@ -107,6 +112,21 @@ function executeTool(id: any, name: string, args: any) {
             const data = fs.readFileSync(charPath, 'utf-8');
             return sendResponse(id, {
                 content: [{ type: "text", text: data }]
+            });
+        }
+
+        if (name === 'get_current_context') {
+            const contextPath = path.join(workspaceRoot, '.novel', 'active_context.json');
+            if (!fs.existsSync(contextPath)) {
+                return sendResponse(id, { content: [{ type: "text", text: "当前编辑器中没有打开的章节，或该章节尚未编辑记录。" }] });
+            }
+            const data = fs.readFileSync(contextPath, 'utf-8');
+            const contextJson = JSON.parse(data);
+            return sendResponse(id, {
+                content: [{
+                    type: "text",
+                    text: `当前正在编辑的章节: ${contextJson.fileName}\n路径: ${contextJson.fsPath}\n正文内容:\n${contextJson.text}\n\n当前光标/选中位置:\n起始行: ${contextJson.selection.startLine}, 起始字符: ${contextJson.selection.startChar}\n结束行: ${contextJson.selection.endLine}, 结束字符: ${contextJson.selection.endChar}`
+                }]
             });
         }
 
