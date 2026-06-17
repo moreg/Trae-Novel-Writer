@@ -219,6 +219,65 @@ export class ProgressTreeProvider implements vscode.TreeDataProvider<ProgressTre
             topItems.push(nextChapterItem);
         }
 
+        // 6. Foreshadowing tracker
+        const foreshadowingPath = path.join(this.workspaceRoot, '设定集/伏笔记录.md');
+        if (fs.existsSync(foreshadowingPath)) {
+            try {
+                const fsContent = fs.readFileSync(foreshadowingPath, 'utf-8');
+                const items = parseForeshadowing(fsContent);
+                
+                const unresolvedItems: ProgressTreeItem[] = [];
+                const resolvedItems: ProgressTreeItem[] = [];
+                
+                for (const item of items) {
+                    const isResolved = item.status === '已回收' || item.status === 'resolved';
+                    const nodeLabel = `${isResolved ? '✅' : '🔍'} ${item.name}`;
+                    const nodeDesc = `(计划于 ${item.planned_chapter || '未定章节'} 回收)`;
+                    const node = new ProgressTreeItem(
+                        nodeLabel,
+                        nodeDesc,
+                        isResolved ? "check" : "bookmark",
+                        vscode.TreeItemCollapsibleState.None
+                    );
+                    node.tooltip = `描述: ${item.description || '无'}\n状态: ${item.status || '未回收'}`;
+                    
+                    if (isResolved) {
+                        resolvedItems.push(node);
+                    } else {
+                        unresolvedItems.push(node);
+                    }
+                }
+                
+                const unresolvedGroup = new ProgressTreeItem(
+                    "未回收伏笔",
+                    `共 ${unresolvedItems.length} 项`,
+                    "question",
+                    vscode.TreeItemCollapsibleState.Expanded,
+                    unresolvedItems
+                );
+                
+                const resolvedGroup = new ProgressTreeItem(
+                    "已回收伏笔",
+                    `共 ${resolvedItems.length} 项`,
+                    "pass",
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    resolvedItems
+                );
+                
+                const foreshadowingRoot = new ProgressTreeItem(
+                    "📌 伏笔追踪",
+                    `未回收: ${unresolvedItems.length} | 已回收: ${resolvedItems.length}`,
+                    "pin",
+                    vscode.TreeItemCollapsibleState.Expanded,
+                    [unresolvedGroup, resolvedGroup]
+                );
+                
+                topItems.push(foreshadowingRoot);
+            } catch (e) {
+                // ignore
+            }
+        }
+
         return topItems;
     }
 
@@ -287,4 +346,62 @@ function parseFrontmatter(text: string): any {
         }
     }
     return result;
+}
+
+export interface ForeshadowingItem {
+    name: string;
+    status: string;
+    planned_chapter: string;
+    description: string;
+}
+
+export function parseForeshadowing(text: string): ForeshadowingItem[] {
+    if (!text.startsWith('---')) return [];
+    const nextDash = text.indexOf('---', 3);
+    if (nextDash === -1) return [];
+    const yamlText = text.substring(3, nextDash);
+    const lines = yamlText.split(/\r?\n/);
+    
+    const items: ForeshadowingItem[] = [];
+    let currentItem: Partial<ForeshadowingItem> | null = null;
+    
+    for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        
+        if (trimmed.startsWith('-')) {
+            if (currentItem && currentItem.name) {
+                items.push(currentItem as ForeshadowingItem);
+            }
+            currentItem = {};
+            const content = trimmed.substring(1).trim();
+            const colonIndex = content.indexOf(':');
+            if (colonIndex !== -1) {
+                const key = content.substring(0, colonIndex).trim();
+                const value = content.substring(colonIndex + 1).trim();
+                const cleanedValue = value.replace(/^['"]|['"]$/g, '');
+                if (key === 'name') currentItem.name = cleanedValue;
+                if (key === 'status') currentItem.status = cleanedValue;
+                if (key === 'planned_chapter') currentItem.planned_chapter = cleanedValue;
+                if (key === 'description') currentItem.description = cleanedValue;
+            }
+        } else if (currentItem) {
+            const colonIndex = trimmed.indexOf(':');
+            if (colonIndex !== -1) {
+                const key = trimmed.substring(0, colonIndex).trim();
+                const value = trimmed.substring(colonIndex + 1).trim();
+                const cleanedValue = value.replace(/^['"]|['"]$/g, '');
+                if (key === 'name') currentItem.name = cleanedValue;
+                if (key === 'status') currentItem.status = cleanedValue;
+                if (key === 'planned_chapter') currentItem.planned_chapter = cleanedValue;
+                if (key === 'description') currentItem.description = cleanedValue;
+            }
+        }
+    }
+    
+    if (currentItem && currentItem.name) {
+        items.push(currentItem as ForeshadowingItem);
+    }
+    
+    return items;
 }
