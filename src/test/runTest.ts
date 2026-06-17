@@ -3,6 +3,7 @@ import { compileNovel } from '../compiler';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawn } from 'child_process';
 
 console.log("Running Word Count Engine Tests...");
 
@@ -33,13 +34,14 @@ console.log("\nRunning Compiler Tests...");
 // Test 3
 const tmpWorkspace = path.join(__dirname, 'tmp_test_workspace');
 try {
-    // 1. Setup temp workspace
+    // Setup temp workspace
     if (fs.existsSync(tmpWorkspace)) {
         fs.rmSync(tmpWorkspace, { recursive: true, force: true });
     }
     fs.mkdirSync(path.join(tmpWorkspace, '章节目录/第一卷_风起'), { recursive: true });
+    fs.mkdirSync(path.join(tmpWorkspace, '设定集/角色卡'), { recursive: true });
 
-    // 2. Create mock files
+    // Create mock files
     fs.writeFileSync(path.join(tmpWorkspace, '章节目录/第一卷_风起/01_觉醒.md'), `---
 chapter_number: 1
 ---
@@ -55,30 +57,193 @@ chapter_number: 2
 有怪物。
 `, 'utf-8');
 
-    // 3. Compile
+    fs.writeFileSync(path.join(tmpWorkspace, '设定集/角色卡/陆晨.md'), `---
+name: 陆晨
+role: 主角
+---
+# 陆晨
+主角人设。
+`, 'utf-8');
+
+    // Compile
     const resultPath = compileNovel(tmpWorkspace);
     
-    // Resolve promise since compileNovel is async
     resultPath.then((outPath) => {
         assert.ok(fs.existsSync(outPath), "Output file should exist");
         
         const outputContent = fs.readFileSync(outPath, 'utf-8');
         const expected = `第一卷 第1章 觉醒\n\n　　醒来。\n　　四周漆黑。\n\n\n第一卷 第2章 危机\n\n　　有怪物。`;
         assert.strictEqual(outputContent.trim(), expected.trim());
-        
-        // 4. Cleanup
-        fs.rmSync(tmpWorkspace, { recursive: true, force: true });
         console.log("✓ Test 3: Should compile novel chapters recursively and format - PASSED");
-        console.log("\nAll tests passed successfully!");
+        
+        // Now start MCP Server Tests
+        runMcpServerTests();
     }).catch(err => {
         console.error("✗ Test 3: Promise rejected during compile", err);
-        process.exit(1);
+        cleanupAndExit(1);
     });
 
 } catch (e) {
     console.error("✗ Test 3: Should compile novel chapters recursively and format - FAILED", e);
+    cleanupAndExit(1);
+}
+
+function cleanupAndExit(code: number) {
     if (fs.existsSync(tmpWorkspace)) {
         fs.rmSync(tmpWorkspace, { recursive: true, force: true });
     }
-    process.exit(1);
+    process.exit(code);
+}
+
+function runMcpServerTests() {
+    console.log("\nRunning MCP Server Tests...");
+    const mcpServerPath = path.join(__dirname, '../mcpServer.js');
+    
+    // Spawn the MCP server process
+    const child = spawn('node', [mcpServerPath, tmpWorkspace]);
+    
+    let buffer = '';
+    const responses: any[] = [];
+    
+    child.stdout.on('data', (data) => {
+        buffer += data.toString();
+        let newlineIndex = buffer.indexOf('\n');
+        while (newlineIndex !== -1) {
+            const line = buffer.substring(0, newlineIndex).trim();
+            buffer = buffer.substring(newlineIndex + 1);
+            if (line) {
+                try {
+                    responses.push(JSON.parse(line));
+                    handleMcpResponse();
+                } catch (e) {
+                    console.error("✗ Failed to parse JSON-RPC response from server:", line);
+                    child.kill();
+                    cleanupAndExit(1);
+                }
+            }
+            newlineIndex = buffer.indexOf('\n');
+        }
+    });
+
+    child.on('error', (err) => {
+        console.error("✗ Failed to start MCP Server process", err);
+        cleanupAndExit(1);
+    });
+
+    let currentStep = 0;
+    
+    // Step 1: Send handshake 'initialize'
+    sendRequest({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {}
+    });
+
+    function sendRequest(req: any) {
+        child.stdin.write(JSON.stringify(req) + '\n');
+    }
+
+    function handleMcpResponse() {
+        const resp = responses[responses.length - 1];
+        
+        if (currentStep === 0) {
+            // Validate initialize response
+            try {
+                assert.strictEqual(resp.jsonrpc, "2.0");
+                assert.strictEqual(resp.id, 1);
+                assert.ok(resp.result);
+                assert.strictEqual(resp.result.protocolVersion, "2024-11-05");
+                assert.strictEqual(resp.result.serverInfo.name, "trae-novel-mcp-server");
+                console.log("✓ Test 4: MCP Initialize handshake - PASSED");
+            } catch (e) {
+                console.error("✗ Test 4: MCP Initialize handshake - FAILED", e);
+                child.kill();
+                cleanupAndExit(1);
+            }
+            
+            currentStep = 1;
+            // Send tools/list request
+            sendRequest({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/list"
+            });
+        } else if (currentStep === 1) {
+            // Validate tools/list response
+            try {
+                assert.strictEqual(resp.id, 2);
+                assert.ok(resp.result);
+                assert.ok(Array.isArray(resp.result.tools));
+                assert.strictEqual(resp.result.tools.length, 2);
+                assert.strictEqual(resp.result.tools[0].name, "get_novel_outline");
+                assert.strictEqual(resp.result.tools[1].name, "read_character_card");
+                console.log("✓ Test 5: MCP Tools list retrieval - PASSED");
+            } catch (e) {
+                console.error("✗ Test 5: MCP Tools list retrieval - FAILED", e);
+                child.kill();
+                cleanupAndExit(1);
+            }
+            
+            currentStep = 2;
+            // Send tools/call for get_novel_outline
+            sendRequest({
+                jsonrpc: "2.0",
+                id: 3,
+                method: "tools/call",
+                params: {
+                    name: "get_novel_outline",
+                    arguments: {}
+                }
+            });
+        } else if (currentStep === 2) {
+            // Validate tools/call get_novel_outline response
+            try {
+                assert.strictEqual(resp.id, 3);
+                assert.ok(resp.result);
+                assert.ok(resp.result.content);
+                assert.strictEqual(resp.result.content[0].type, "text");
+                assert.ok(resp.result.content[0].text.includes("第一卷_风起"));
+                console.log("✓ Test 6: MCP Tool Call (get_novel_outline) - PASSED");
+            } catch (e) {
+                console.error("✗ Test 6: MCP Tool Call (get_novel_outline) - FAILED", e);
+                child.kill();
+                cleanupAndExit(1);
+            }
+            
+            currentStep = 3;
+            // Send tools/call for read_character_card
+            sendRequest({
+                jsonrpc: "2.0",
+                id: 4,
+                method: "tools/call",
+                params: {
+                    name: "read_character_card",
+                    arguments: {
+                        characterName: "陆晨"
+                    }
+                }
+            });
+        } else if (currentStep === 3) {
+            // Validate tools/call read_character_card response
+            try {
+                assert.strictEqual(resp.id, 4);
+                assert.ok(resp.result);
+                assert.ok(resp.result.content);
+                assert.strictEqual(resp.result.content[0].type, "text");
+                assert.ok(resp.result.content[0].text.includes("name: 陆晨"));
+                assert.ok(resp.result.content[0].text.includes("主角人设"));
+                console.log("✓ Test 7: MCP Tool Call (read_character_card) - PASSED");
+            } catch (e) {
+                console.error("✗ Test 7: MCP Tool Call (read_character_card) - FAILED", e);
+                child.kill();
+                cleanupAndExit(1);
+            }
+            
+            // Terminate tests successfully
+            child.kill();
+            console.log("\nAll tests passed successfully!");
+            cleanupAndExit(0);
+        }
+    }
 }
