@@ -1,6 +1,12 @@
 import * as vscode from 'vscode';
 import { initializeNovelWorkspace } from './initializer';
 import { NovelTreeProvider, SettingsTreeProvider } from './treeProviders';
+import { countWords, updateWordCountHistory } from './wordCount';
+import * as fs from 'fs';
+import * as path from 'path';
+
+let statusBarItem: vscode.StatusBarItem;
+const lastCounts = new Map<string, number>();
 
 export function activate(context: vscode.ExtensionContext) {
     console.log('Trae Novel Writer plugin is now active!');
@@ -14,7 +20,39 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.registerTreeDataProvider('novelOutline', novelTreeProvider);
     vscode.window.registerTreeDataProvider('novelSettings', settingsTreeProvider);
 
-    // Watch folders to auto-refresh trees
+    // Status bar item setup
+    statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+    context.subscriptions.push(statusBarItem);
+
+    // Update status bar for active text editor
+    vscode.window.onDidChangeActiveTextEditor(editor => {
+        updateStatusBar(editor);
+    });
+
+    vscode.workspace.onDidChangeTextDocument(event => {
+        if (vscode.window.activeTextEditor && event.document === vscode.window.activeTextEditor.document) {
+            updateStatusBar(vscode.window.activeTextEditor);
+        }
+    });
+
+    // Save listener: Persist daily word counts
+    vscode.workspace.onDidSaveTextDocument(document => {
+        if (workspaceRoot && document.fileName.includes('章节目录') && document.fileName.endsWith('.md')) {
+            const currentText = document.getText();
+            const currentCount = countWords(currentText);
+            const prevCount = lastCounts.get(document.fileName) || 0;
+            const diff = currentCount - prevCount;
+            
+            updateWordCountHistory(workspaceRoot, diff);
+            lastCounts.set(document.fileName, currentCount);
+            
+            // Pop message for writing progress
+            if (diff > 0) {
+                vscode.window.setStatusBarMessage(`今日字数已更新 (新增了 ${diff} 字)！`, 3000);
+            }
+        }
+    });
+
     if (workspaceRoot) {
         const watcher = vscode.workspace.createFileSystemWatcher('**/*.md');
         watcher.onDidCreate(() => { novelTreeProvider.refresh(); settingsTreeProvider.refresh(); });
@@ -42,4 +80,22 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(disposable);
 }
 
+function updateStatusBar(editor: vscode.TextEditor | undefined): void {
+    if (editor && editor.document.fileName.endsWith('.md')) {
+        const text = editor.document.getText();
+        const wordCount = countWords(text);
+        
+        // Save initial count if not already recorded
+        if (!lastCounts.has(editor.document.fileName)) {
+            lastCounts.set(editor.document.fileName, wordCount);
+        }
+
+        statusBarItem.text = `📖 章节字数: ${wordCount}`;
+        statusBarItem.show();
+    } else {
+        statusBarItem.hide();
+    }
+}
+
 export function deactivate() {}
+
