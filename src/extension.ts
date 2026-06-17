@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
 import { initializeNovelWorkspace } from './initializer';
-import { NovelTreeProvider, SettingsTreeProvider } from './treeProviders';
+import { NovelTreeProvider, SettingsTreeProvider, NovelTreeDragAndDropController } from './treeProviders';
 import { countWords, updateWordCountHistory } from './wordCount';
 import { compileNovel } from './compiler';
+import { ProgressTreeProvider } from './progressProvider';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -56,8 +57,16 @@ export function activate(context: vscode.ExtensionContext) {
     const novelTreeProvider = new NovelTreeProvider(workspaceRoot);
     const settingsTreeProvider = new SettingsTreeProvider(workspaceRoot);
 
-    vscode.window.registerTreeDataProvider('novelOutline', novelTreeProvider);
+    const novelTreeView = vscode.window.createTreeView('novelOutline', {
+        treeDataProvider: novelTreeProvider,
+        dragAndDropController: new NovelTreeDragAndDropController(novelTreeProvider),
+        canSelectMany: false
+    });
+    context.subscriptions.push(novelTreeView);
     vscode.window.registerTreeDataProvider('novelSettings', settingsTreeProvider);
+
+    const progressTreeProvider = new ProgressTreeProvider(workspaceRoot);
+    vscode.window.registerTreeDataProvider('novelProgress', progressTreeProvider);
 
     // Status bar item setup
     statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -89,15 +98,31 @@ export function activate(context: vscode.ExtensionContext) {
             if (diff > 0) {
                 vscode.window.setStatusBarMessage(`今日字数已更新 (新增了 ${diff} 字)！`, 3000);
             }
+            progressTreeProvider.refresh();
         }
     });
 
     if (workspaceRoot) {
         const watcher = vscode.workspace.createFileSystemWatcher('**/*.md');
-        watcher.onDidCreate(() => { novelTreeProvider.refresh(); settingsTreeProvider.refresh(); });
-        watcher.onDidChange(() => { novelTreeProvider.refresh(); settingsTreeProvider.refresh(); });
-        watcher.onDidDelete(() => { novelTreeProvider.refresh(); settingsTreeProvider.refresh(); });
+        watcher.onDidCreate(() => { 
+            novelTreeProvider.refresh(); 
+            settingsTreeProvider.refresh(); 
+            progressTreeProvider.refresh();
+        });
+        watcher.onDidChange(() => { 
+            novelTreeProvider.refresh(); 
+            settingsTreeProvider.refresh(); 
+        });
+        watcher.onDidDelete(() => { 
+            novelTreeProvider.refresh(); 
+            settingsTreeProvider.refresh(); 
+            progressTreeProvider.refresh();
+        });
         context.subscriptions.push(watcher);
+
+        const configWatcher = vscode.workspace.createFileSystemWatcher('**/.novel/config.json');
+        configWatcher.onDidChange(() => progressTreeProvider.refresh());
+        context.subscriptions.push(configWatcher);
     }
     
     let disposable = vscode.commands.registerCommand('trae-novel-writer.initialize', async () => {

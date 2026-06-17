@@ -1,3 +1,34 @@
+// Mock vscode module before loading progressProvider
+const Module = require('module');
+const mockVscode = {
+    TreeItem: class TreeItem {
+        public description: string = '';
+        public iconPath: any;
+        constructor(public readonly label: string, public readonly collapsibleState: any) {}
+    },
+    TreeItemCollapsibleState: {
+        None: 0,
+        Collapsed: 1,
+        Expanded: 2
+    },
+    ThemeIcon: class ThemeIcon {
+        constructor(public readonly id: string) {}
+    },
+    EventEmitter: class EventEmitter {
+        public event = {
+            event: () => {}
+        };
+        public fire() {}
+    }
+};
+const originalRequire = Module.prototype.require;
+Module.prototype.require = function (this: any, id: string) {
+    if (id === 'vscode') {
+        return mockVscode;
+    }
+    return originalRequire.apply(this, arguments as any);
+};
+
 import { countWords } from '../wordCount';
 import { compileNovel } from '../compiler';
 import * as assert from 'assert';
@@ -76,8 +107,49 @@ role: 主角
         assert.strictEqual(outputContent.trim(), expected.trim());
         console.log("✓ Test 3: Should compile novel chapters recursively and format - PASSED");
         
-        // Now start MCP Server Tests
-        runMcpServerTests();
+        // Setup config and history for Progress View testing
+        fs.mkdirSync(path.join(tmpWorkspace, '.novel'), { recursive: true });
+        fs.writeFileSync(path.join(tmpWorkspace, '.novel/config.json'), JSON.stringify({
+            dailyTargetWords: 10,
+            totalTargetWords: 100
+        }), 'utf-8');
+
+        const todayStr = new Date().toISOString().split('T')[0];
+        const history: any = {};
+        history[todayStr] = 6;
+        fs.writeFileSync(path.join(tmpWorkspace, '.novel/history.json'), JSON.stringify(history), 'utf-8');
+
+        const { ProgressTreeProvider } = require('../progressProvider');
+        const progressProvider = new ProgressTreeProvider(tmpWorkspace);
+        progressProvider.getChildren().then((items: any[]) => {
+            try {
+                assert.strictEqual(items.length, 4);
+                
+                assert.strictEqual(items[0].label, "今日字数");
+                assert.strictEqual(items[0].description, "6 / 10 字");
+                
+                assert.strictEqual(items[1].label, "今日进度");
+                assert.strictEqual(items[1].description, "[██████░░░░] 60%");
+                
+                assert.strictEqual(items[2].label, "全书总字数");
+                assert.strictEqual(items[2].description, "13 / 100 字");
+                
+                assert.strictEqual(items[3].label, "全书进度");
+                assert.strictEqual(items[3].description, "[█░░░░░░░░░] 13%");
+                
+                console.log("✓ Test 3.5: ProgressTreeProvider calculation - PASSED");
+                
+                // Now start MCP Server Tests
+                runMcpServerTests();
+            } catch (err) {
+                console.error("✗ Test 3.5: ProgressTreeProvider calculation - FAILED", err);
+                cleanupAndExit(1);
+            }
+        }).catch((err: any) => {
+            console.error("✗ Test 3.5: ProgressTreeProvider promise rejected", err);
+            cleanupAndExit(1);
+        });
+
     }).catch(err => {
         console.error("✗ Test 3: Promise rejected during compile", err);
         cleanupAndExit(1);

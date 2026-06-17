@@ -31,6 +31,10 @@
         {
           "id": "novelSettings",
           "name": "设定集"
+        },
+        {
+          "id": "novelProgress",
+          "name": "写作数据"
         }
       ]
     },
