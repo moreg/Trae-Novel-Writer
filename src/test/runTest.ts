@@ -182,8 +182,65 @@ abilities:
                 
                 console.log("✓ Test 3.5: ProgressTreeProvider calculation - PASSED");
                 
-                // Now start MCP Server Tests
-                runMcpServerTests();
+                // Setup mock foreshadowing file
+                fs.mkdirSync(path.join(tmpWorkspace, '设定集'), { recursive: true });
+                fs.writeFileSync(path.join(tmpWorkspace, '设定集/伏笔记录.md'), `---
+foreshadowing:
+  - name: 溯源石的来历
+    status: 未回收
+    planned_chapter: 03_晨曦.md
+    description: 解释主角身上挂着的溯源石到底从何而来
+  - name: 神秘黑衣人的身份
+    status: 已回收
+    planned_chapter: 10_决战.md
+    description: 第一章救了主角的黑衣人真实身份是大师兄
+---
+# 伏笔记录
+`, 'utf-8');
+
+                // Re-get children to verify Foreshadowing tracker
+                progressProvider.getChildren().then((newItems: any[]) => {
+                    try {
+                        assert.strictEqual(newItems.length, 7); // 4 progress items + 1 active chapter + 1 next chapter + 1 foreshadowing
+                        
+                        const fsRoot = newItems[6];
+                        assert.strictEqual(fsRoot.label, "📌 伏笔追踪");
+                        assert.strictEqual(fsRoot.description, "未回收: 1 | 已回收: 1");
+                        assert.ok(fsRoot.children);
+                        assert.strictEqual(fsRoot.children.length, 2);
+                        
+                        const unresolvedGroup = fsRoot.children[0];
+                        assert.strictEqual(unresolvedGroup.label, "未回收伏笔");
+                        assert.strictEqual(unresolvedGroup.description, "共 1 项");
+                        assert.ok(unresolvedGroup.children);
+                        assert.strictEqual(unresolvedGroup.children.length, 1);
+                        
+                        const unresolvedNode = unresolvedGroup.children[0];
+                        assert.strictEqual(unresolvedNode.label, "🔍 溯源石的来历");
+                        assert.strictEqual(unresolvedNode.description, "(计划于 03_晨曦.md 回收)");
+                        
+                        const resolvedGroup = fsRoot.children[1];
+                        assert.strictEqual(resolvedGroup.label, "已回收伏笔");
+                        assert.strictEqual(resolvedGroup.description, "共 1 项");
+                        assert.ok(resolvedGroup.children);
+                        assert.strictEqual(resolvedGroup.children.length, 1);
+                        
+                        const resolvedNode = resolvedGroup.children[0];
+                        assert.strictEqual(resolvedNode.label, "✅ 神秘黑衣人的身份");
+                        assert.strictEqual(resolvedNode.description, "(计划于 10_决战.md 回收)");
+
+                        console.log("✓ Test 3.6: Foreshadowing Tracker in ProgressTreeProvider - PASSED");
+                        
+                        // Now start MCP Server Tests
+                        runMcpServerTests();
+                    } catch (err) {
+                        console.error("✗ Test 3.6: Foreshadowing Tracker in ProgressTreeProvider - FAILED", err);
+                        cleanupAndExit(1);
+                    }
+                }).catch((err: any) => {
+                    console.error("✗ Test 3.6: Foreshadowing Tracker promise rejected", err);
+                    cleanupAndExit(1);
+                });
             } catch (err) {
                 console.error("✗ Test 3.5: ProgressTreeProvider calculation - FAILED", err);
                 cleanupAndExit(1);
